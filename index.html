@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Antler Coffee Cup</title>
+
+  <!--
+  ══════════════════════════════════════════════════
+  SETUP INSTRUCTIONS
+  ══════════════════════════════════════════════════
+  1. Go to https://supabase.com → New project (free tier)
+  2. In the SQL Editor, run this query to create the table:
+
+      create table bingo_players (
+        id uuid default gen_random_uuid() primary key,
+        name text not null unique,
+        visited_shops jsonb default '[]'::jsonb,
+        updated_at timestamptz default now()
+      );
+
+      alter table bingo_players enable row level security;
+
+      create policy "public read"   on bingo_players for select using (true);
+      create policy "public insert" on bingo_players for insert with check (true);
+      create policy "public update" on bingo_players for update using (true);
+
+  3. Go to Settings → API and copy:
+       - Project URL  → paste below as SUPABASE_URL
+       - anon public  → paste below as SUPABASE_KEY
+
+  4. Push to GitHub → deploy on Netlify (or drag HTML to netlify.com/drop)
+  ══════════════════════════════════════════════════
+  -->
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const SUPABASE_URL = 'https://fwxjldsplnzikmsxxjpl.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_VtW-d2SPLznke29j-K9ukg_jKHt-mne';
+    const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  </script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Inter:wght@400;500;600&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --brown-dark:  #1C0A00;
+      --brown-mid:   #3E2723;
+      --rust:        #C0622B;
+      --rust-light:  #F5DFC5;
+      --cream:       #FDF6EC;
+      --cream-bg:    #F5EFE6;
+      --text-muted:  #7A5C4E;
+    }
+
+    body {
+      background: var(--cream-bg);
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px 56px;
+    }
+
+    /* ── Top tab bar ── */
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 20px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 5px;
+      box-shadow: 0 2px 12px rgba(62,39,35,0.10);
+    }
+    .tab {
+      padding: 8px 22px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      transition: all .18s;
+    }
+    .tab.active {
+      background: var(--rust);
+      color: #fff;
+    }
+
+    /* ── Card wrapper ── */
+    .card-wrapper {
+      background: #fff;
+      border-radius: 20px;
+      box-shadow: 0 8px 40px rgba(62,39,35,0.13);
+      padding: 32px 36px 36px;
+      max-width: 720px;
+      width: 100%;
+    }
+
+    /* ── Header ── */
+    .header { text-align: center; margin-bottom: 24px; }
+    .eyebrow {
+      font-size: 11px; font-weight: 600; letter-spacing: 3px;
+      text-transform: uppercase; color: var(--rust); margin-bottom: 8px;
+    }
+    .title {
+      font-family: 'Playfair Display', serif;
+      font-size: 38px; font-weight: 900; color: var(--brown-dark); line-height: 1;
+    }
+    .title span { color: var(--rust); }
+    .subtitle { font-size: 13px; color: var(--text-muted); margin-top: 10px; line-height: 1.6; }
+    .player-name {
+      margin-top: 10px;
+      font-size: 12px; color: var(--text-muted);
+    }
+    .player-name strong { color: var(--brown-dark); }
+    .change-name {
+      background: none; border: none; color: var(--rust);
+      font-size: 11px; cursor: pointer; text-decoration: underline; margin-left: 6px;
+    }
+
+    /* ── BINGO columns ── */
+    .bingo-cols {
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      gap: 6px; margin-bottom: 6px;
+    }
+    .bingo-letter {
+      font-family: 'Playfair Display', serif;
+      font-size: 24px; font-weight: 900; color: var(--rust); text-align: center;
+    }
+
+    /* ── Grid ── */
+    .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+
+    .cell {
+      background: var(--cream);
+      border: 2px solid #E8D5C0;
+      border-radius: 10px;
+      padding: 10px 7px;
+      min-height: 92px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center;
+      cursor: pointer;
+      transition: all .18s ease;
+      position: relative;
+      user-select: none;
+    }
+    .cell:hover:not(.free) { border-color: var(--rust); background: #FEF0E0; transform: translateY(-1px); }
+    .cell.stamped {
+      background: var(--brown-mid);
+      border-color: var(--brown-mid);
+    }
+    .cell.stamped .shop-name,
+    .cell.stamped .walk { color: #fff; }
+    .cell.stamped .walk { background: rgba(255,255,255,0.15); }
+    .cell.stamped::after {
+      content: '☕'; position: absolute; font-size: 26px; opacity: 0.2;
+    }
+    .cell.free {
+      background: var(--rust); border-color: #A0522D; cursor: default;
+    }
+    .cell.free .shop-name { color: #fff; font-size: 12px; }
+    .cell.free .free-icon { font-size: 24px; margin-bottom: 4px; }
+    .cell.free:hover { transform: none; }
+
+    .shop-name {
+      font-size: 11px; font-weight: 600;
+      color: var(--brown-dark); line-height: 1.3; margin-bottom: 5px;
+    }
+    .walk {
+      font-size: 10px; font-weight: 500; color: var(--rust);
+      background: var(--rust-light); border-radius: 20px; padding: 2px 7px;
+    }
+
+    /* ── Footer ── */
+    .footer {
+      margin-top: 22px; display: flex;
+      justify-content: space-between; align-items: flex-end; gap: 16px;
+    }
+    .rules { font-size: 11px; color: var(--text-muted); line-height: 1.8; }
+    .rules strong { color: var(--brown-dark); }
+    .progress-box {
+      background: var(--cream); border: 2px solid #E8D5C0;
+      border-radius: 12px; padding: 10px 16px;
+      text-align: center; min-width: 100px; flex-shrink: 0;
+    }
+    .progress-num {
+      font-family: 'Playfair Display', serif;
+      font-size: 30px; font-weight: 900; color: var(--rust);
+    }
+    .progress-label { font-size: 10px; color: var(--text-muted); font-weight: 500; margin-top: 2px; }
+
+    /* ══════════════════════════════════════
+       POPUP CARD
+    ══════════════════════════════════════ */
+    .overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(28,10,0,0.45); z-index: 100;
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .overlay.show { display: flex; }
+
+    .popup {
+      background: #fff; border-radius: 18px;
+      padding: 28px 28px 24px;
+      max-width: 360px; width: 100%;
+      box-shadow: 0 20px 60px rgba(28,10,0,0.25);
+      position: relative; animation: popIn .18s ease;
+    }
+    @keyframes popIn {
+      from { transform: scale(.94); opacity: 0; }
+      to   { transform: scale(1);   opacity: 1; }
+    }
+    .popup-close {
+      position: absolute; top: 14px; right: 16px;
+      background: none; border: none; font-size: 20px;
+      color: var(--text-muted); cursor: pointer; line-height: 1;
+    }
+    .popup-walk {
+      font-size: 11px; font-weight: 600; color: var(--rust);
+      letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px;
+    }
+    .popup-name {
+      font-family: 'Playfair Display', serif;
+      font-size: 22px; font-weight: 700; color: var(--brown-dark);
+      margin-bottom: 6px; line-height: 1.2;
+    }
+    .popup-summary { font-size: 13px; color: var(--text-muted); margin-bottom: 10px; line-height: 1.5; }
+    .popup-tags {
+      display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 20px;
+    }
+    .tag {
+      font-size: 10px; font-weight: 500;
+      background: var(--cream); color: var(--rust);
+      border: 1px solid var(--rust-light);
+      border-radius: 20px; padding: 3px 9px;
+    }
+    .popup-actions { display: flex; gap: 10px; }
+    .btn {
+      flex: 1; padding: 11px 10px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      border: none; transition: all .15s; text-align: center;
+      text-decoration: none; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-directions {
+      background: var(--cream); color: var(--brown-dark);
+      border: 2px solid #E8D5C0;
+    }
+    .btn-directions:hover { border-color: var(--rust); background: var(--rust-light); }
+    .btn-visit {
+      background: var(--rust); color: #fff;
+    }
+    .btn-visit:hover { background: #A0522D; }
+    .btn-unvisit {
+      background: var(--brown-mid); color: #fff;
+    }
+    .btn-unvisit:hover { background: #1C0A00; }
+
+    /* ══════════════════════════════════════
+       NAME MODAL
+    ══════════════════════════════════════ */
+    .name-modal {
+      display: none; position: fixed; inset: 0;
+      background: rgba(28,10,0,0.6); z-index: 200;
+      align-items: center; justify-content: center; padding: 20px;
+    }
+    .name-modal.show { display: flex; }
+    .name-card {
+      background: #fff; border-radius: 18px;
+      padding: 36px 32px; max-width: 360px; width: 100%;
+      box-shadow: 0 20px 60px rgba(28,10,0,0.3); text-align: center;
+    }
+    .name-card .big-icon { font-size: 44px; margin-bottom: 12px; }
+    .name-card h2 {
+      font-family: 'Playfair Display', serif;
+      font-size: 24px; color: var(--brown-dark); margin-bottom: 8px;
+    }
+    .name-card p { font-size: 13px; color: var(--text-muted); margin-bottom: 22px; line-height: 1.6; }
+    .name-input {
+      width: 100%; padding: 12px 16px;
+      border: 2px solid #E8D5C0; border-radius: 10px;
+      font-size: 15px; font-family: 'Inter', sans-serif;
+      color: var(--brown-dark); outline: none; margin-bottom: 14px;
+      transition: border-color .15s;
+    }
+    .name-input:focus { border-color: var(--rust); }
+    .btn-join {
+      width: 100%; padding: 13px;
+      background: var(--rust); color: #fff;
+      border: none; border-radius: 10px;
+      font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: background .15s;
+    }
+    .btn-join:hover { background: #A0522D; }
+    .name-error { font-size: 12px; color: #C62828; margin-top: 8px; display: none; }
+
+    /* ══════════════════════════════════════
+       LEADERBOARD
+    ══════════════════════════════════════ */
+    #view-leaderboard { display: none; }
+
+    .lb-header {
+      text-align: center; margin-bottom: 24px;
+    }
+    .lb-header h2 {
+      font-family: 'Playfair Display', serif;
+      font-size: 28px; font-weight: 900; color: var(--brown-dark);
+    }
+    .lb-header p { font-size: 13px; color: var(--text-muted); margin-top: 6px; }
+    .lb-refresh {
+      background: none; border: 2px solid #E8D5C0;
+      border-radius: 8px; padding: 6px 14px;
+      font-size: 12px; font-weight: 600; color: var(--text-muted);
+      cursor: pointer; margin-top: 12px; transition: all .15s;
+    }
+    .lb-refresh:hover { border-color: var(--rust); color: var(--rust); }
+
+    .lb-list { display: flex; flex-direction: column; gap: 10px; }
+    .lb-row {
+      display: flex; align-items: center; gap: 14px;
+      background: var(--cream); border-radius: 12px;
+      padding: 14px 18px;
+    }
+    .lb-row.me { background: #FEF0E0; border: 2px solid var(--rust-light); }
+    .lb-rank {
+      font-size: 22px; min-width: 32px; text-align: center;
+    }
+    .lb-info { flex: 1; }
+    .lb-player { font-size: 14px; font-weight: 600; color: var(--brown-dark); }
+    .lb-player .you { font-size: 10px; color: var(--rust); font-weight: 500; margin-left: 6px; }
+    .lb-bar-wrap {
+      height: 6px; background: #E8D5C0; border-radius: 3px; margin-top: 6px;
+    }
+    .lb-bar {
+      height: 100%; background: var(--rust); border-radius: 3px; transition: width .4s ease;
+    }
+    .lb-count {
+      font-family: 'Playfair Display', serif;
+      font-size: 22px; font-weight: 700; color: var(--rust);
+      min-width: 36px; text-align: right;
+    }
+    .lb-count span { font-size: 11px; color: var(--text-muted); font-family: 'Inter'; font-weight: 400; }
+
+    .lb-empty {
+      text-align: center; padding: 40px 20px;
+      color: var(--text-muted); font-size: 14px;
+    }
+
+    /* ── Print ── */
+    @media print {
+      body { background: #fff; padding: 0; }
+      .tabs, .name-modal, .overlay { display: none !important; }
+      .card-wrapper { box-shadow: none; border-radius: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Name Modal -->
+<div class="name-modal show" id="nameModal">
+  <div class="name-card">
+    <div class="big-icon">☕</div>
+    <h2>Join the Coffee Cup</h2>
+    <p>Enter your name so your progress shows on the leaderboard. Everyone at Antler can see who's winning.</p>
+    <input class="name-input" id="nameInput" type="text" placeholder="Your name (e.g. Megan)" maxlength="30" />
+    <button class="btn-join" onclick="saveName()">Let's go →</button>
+    <div class="name-error" id="nameError">Something went wrong — try a different name</div>
+  </div>
+</div>
+
+<!-- Cell Popup Overlay -->
+<div class="overlay" id="overlay" onclick="closePopup(event)">
+  <div class="popup" id="popup">
+    <button class="popup-close" onclick="closePopup()">✕</button>
+    <div class="popup-walk" id="popup-walk"></div>
+    <div class="popup-name" id="popup-name"></div>
+    <div class="popup-summary" id="popup-summary"></div>
+    <div class="popup-tags" id="popup-tags"></div>
+    <div class="popup-actions">
+      <a class="btn btn-directions" id="popup-directions" href="#" target="_blank" rel="noopener">
+        📍 Directions
+      </a>
+      <button class="btn btn-visit" id="popup-action" onclick="popupToggleVisit()">
+        ☕ Mark Visited
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Tab bar -->
+<div class="tabs">
+  <button class="tab active" onclick="showView('bingo')">☕ My Card</button>
+  <button class="tab" onclick="showView('leaderboard')">🏆 Leaderboard</button>
+</div>
+
+<!-- BINGO CARD VIEW -->
+<div class="card-wrapper" id="view-bingo">
+  <div class="header">
+    <div class="eyebrow">Antler · Techspace Goswell Road</div>
+    <div class="title">☕ The <span>Coffee</span> Cup</div>
+    <div class="subtitle">Every café within 15 mins of the office.<br>Click a square to explore or mark it visited.</div>
+    <div class="player-name" id="playerNameDisplay"></div>
+  </div>
+
+  <div class="bingo-cols">
+    <div class="bingo-letter">B</div>
+    <div class="bingo-letter">I</div>
+    <div class="bingo-letter">N</div>
+    <div class="bingo-letter">G</div>
+    <div class="bingo-letter">O</div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="footer">
+    <div class="rules">
+      <strong>How to play</strong><br>
+      Tap a square → get directions → visit → mark it done<br>
+      <strong>Line</strong> = bragging rights &nbsp;·&nbsp; <strong>Full house</strong> = Coffee Champion
+    </div>
+    <div class="progress-box">
+      <div class="progress-num" id="count">0</div>
+      <div class="progress-label">☕ visited</div>
+    </div>
+  </div>
+</div>
+
+<!-- LEADERBOARD VIEW -->
+<div class="card-wrapper" id="view-leaderboard">
+  <div class="lb-header">
+    <h2>🏆 Leaderboard</h2>
+    <p>Who's explored the most of Goswell Road's finest?</p>
+    <button class="lb-refresh" onclick="loadLeaderboard()">↻ Refresh</button>
+  </div>
+  <div class="lb-list" id="lbList">
+    <div class="lb-empty">Loading scores…</div>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   SHOP DATA
+═══════════════════════════════════════════════ */
+const ORIGIN = encodeURIComponent('Techspace, 107 Goswell Road, London EC1V 7ET');
+
+function mapsDir(dest) {
+  return `https://www.google.com/maps/dir/?api=1&origin=${ORIGIN}&destination=${encodeURIComponent(dest)}`;
+}
+
+const shops = [
+  { name: "Goswell Road Coffee",      walk: "2 min",  summary: "Local indie, comfy. Right on your doorstep.",         tags: ["casual","sit-down","very close"],  mapsQ: "Goswell Road Coffee, 160 Goswell Road, London" },
+  { name: "1930 Coffee Co",           walk: "5 min",  summary: "Teeny tiny place with great coffee and lovely staff.", tags: ["aesthetic","small","very close"],   mapsQ: "1930 Coffee, Clerkenwell, London" },
+  { name: "Clerkenwell Coffee & Books",walk: "5 min", summary: "Little bookshop café with coffee and a few seats.",   tags: ["aesthetic","quiet","unique"],       mapsQ: "Clerkenwell Coffee & Books, London" },
+  { name: "Devotion Coffee",          walk: "8 min",  summary: "Stylish and unpretentious. Good vibes and quality.",  tags: ["quick","casual"],                  mapsQ: "Devotion Coffee, Clerkenwell, London" },
+  { name: "Black Sheep Coffee",       walk: "8 min",  summary: "Grab-and-go chain with strong, reliable coffee.",     tags: ["quick"],                           mapsQ: "Black Sheep Coffee, Farringdon, London" },
+  { name: "Dose Espresso",            walk: "7 min",  summary: "Small but excellent specialty espresso bar.",         tags: ["quick","quality"],                 mapsQ: "Dose Espresso, London" },
+  { name: "Powerhouse Coffee",        walk: "9 min",  summary: "Work-friendly spot with good productivity vibes.",    tags: ["work"],                            mapsQ: "Powerhouse Coffee, London" },
+  { name: "The Attendant",            walk: "10 min", summary: "Smart independent on Leather Lane.",                  tags: ["work","sit-down"],                 mapsQ: "The Attendant, Leather Lane, London" },
+  { name: "Workshop Coffee",          walk: "10 min", summary: "Spacious and calm — great for meetings.",             tags: ["work","sit-down"],                 mapsQ: "Workshop Coffee, Clerkenwell, London" },
+  { name: "Blooms & Beans",           walk: "10 min", summary: "Coffee + flowers indie. Quiet tables, great food.",   tags: ["aesthetic","hidden","work"],       mapsUrl: "https://maps.app.goo.gl/ns8FAPCpfxSzi4dF8" },
+  { name: "Frequency Coffee",         walk: "10 min", summary: "Underrated indie gem. Quiet and quality.",            tags: ["quiet","quality"],                 mapsQ: "Frequency Coffee, London" },
+  { name: "Catalyst Coffee",          walk: "10 min", summary: "Independent and chilled out.",                        tags: ["quiet"],                           mapsQ: "Catalyst Coffee, London" },
+  // FREE SPACE at index 12
+  { name: "Briki",                    walk: "11 min", summary: "Greek ibrik coffee at Exmouth Market. One of a kind.", tags: ["aesthetic","unique","social"],    mapsQ: "Briki, 67 Exmouth Market, London" },
+  { name: "Caravan Exmouth Market",   walk: "11 min", summary: "Coffee + food. Solid premium brand, great for lunch.", tags: ["social","food"],                 mapsQ: "Caravan, Exmouth Market, London" },
+  { name: "Department of Coffee",     walk: "11 min", summary: "Reliable chain. Safe, solid choice.",                  tags: ["work"],                          mapsQ: "Department of Coffee, Farringdon, London" },
+  { name: "Mouse Tail Coffee",        walk: "11 min", summary: "Stylish small café with food and coffee.",             tags: ["aesthetic"],                      mapsQ: "Mouse Tail Coffee, London" },
+  { name: "Grid Coffee",              walk: "11 min", summary: "A hatch with outdoor seating. Good coffee.",           tags: ["casual","outdoor"],               mapsQ: "Grid Coffee, London" },
+  { name: "Ozone Coffee Roasters",    walk: "12 min", summary: "One of London's best known specialty roasters.",       tags: ["impress","quality"],              mapsQ: "Ozone Coffee Roasters, Leonard Street, London" },
+  { name: "Prufrock Coffee",          walk: "12 min", summary: "Top-tier specialty coffee. Busy but elite.",           tags: ["impress"],                        mapsQ: "Prufrock Coffee, London" },
+  { name: "Saint Espresso",           walk: "12 min", summary: "Aussie-style strong coffee on Leather Lane.",          tags: ["impress"],                        mapsQ: "Saint Espresso, Leather Lane, London" },
+  { name: "Grind Farringdon",         walk: "13 min", summary: "Trendy chain. Good for groups and social visits.",     tags: ["social"],                         mapsQ: "Grind, Farringdon, London" },
+  { name: "Origin Coffee",            walk: "13 min", summary: "Minimal specialty café. Clean aesthetic.",             tags: ["impress"],                        mapsQ: "Origin Coffee, Farringdon, London" },
+  { name: "WatchHouse",               walk: "14 min", summary: "Really solid premium brand with great food too.",      tags: ["impress"],                        mapsQ: "WatchHouse, Farringdon, London" },
+  { name: "Rosslyn Coffee",           walk: "15 min", summary: "Elite espresso. Worth every minute of the walk.",      tags: ["impress","quality"],              mapsQ: "Rosslyn Coffee, London" },
+];
+
+const FREE_INDEX = 12;
+const TOTAL = shops.length; // 24
+
+/* ═══════════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════════ */
+let playerName = localStorage.getItem('coffee_bingo_name') || '';
+let visitedShops = new Set(JSON.parse(localStorage.getItem('coffee_bingo_visited') || '[]'));
+let activeShopIdx = null;
+
+/* ═══════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════ */
+window.addEventListener('DOMContentLoaded', async () => {
+  if (playerName) {
+    document.getElementById('nameModal').classList.remove('show');
+    showPlayerName();
+    await syncFromSupabase();
+  }
+  buildGrid();
+  updateCount();
+});
+
+/* ═══════════════════════════════════════════════
+   NAME
+═══════════════════════════════════════════════ */
+async function saveName() {
+  const input = document.getElementById('nameInput').value.trim();
+  if (!input) return;
+  const errEl = document.getElementById('nameError');
+  errEl.style.display = 'none';
+
+  try {
+    const { error } = await sb.from('bingo_players').upsert(
+      { name: input, visited_shops: [...visitedShops], updated_at: new Date().toISOString() },
+      { onConflict: 'name' }
+    );
+    if (error) throw error;
+    playerName = input;
+    localStorage.setItem('coffee_bingo_name', playerName);
+    document.getElementById('nameModal').classList.remove('show');
+    showPlayerName();
+    await syncFromSupabase();
+    buildGrid();
+    updateCount();
+  } catch (e) {
+    errEl.style.display = 'block';
+  }
+}
+
+document.getElementById('nameInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') saveName();
+});
+
+function showPlayerName() {
+  const el = document.getElementById('playerNameDisplay');
+  el.innerHTML = `Playing as <strong>${playerName}</strong> <button class="change-name" onclick="changeName()">change</button>`;
+}
+
+function changeName() {
+  localStorage.removeItem('coffee_bingo_name');
+  document.getElementById('nameModal').classList.add('show');
+  document.getElementById('nameInput').value = '';
+}
+
+/* ═══════════════════════════════════════════════
+   SUPABASE SYNC
+═══════════════════════════════════════════════ */
+async function syncFromSupabase() {
+  if (!playerName) return;
+  try {
+    const { data } = await sb.from('bingo_players')
+      .select('visited_shops').eq('name', playerName).single();
+    if (data?.visited_shops?.length) {
+      visitedShops = new Set(data.visited_shops);
+      localStorage.setItem('coffee_bingo_visited', JSON.stringify([...visitedShops]));
+    }
+  } catch {}
+}
+
+async function syncToSupabase() {
+  if (!playerName) return;
+  try {
+    await sb.from('bingo_players').upsert(
+      { name: playerName, visited_shops: [...visitedShops], updated_at: new Date().toISOString() },
+      { onConflict: 'name' }
+    );
+  } catch {}
+  localStorage.setItem('coffee_bingo_visited', JSON.stringify([...visitedShops]));
+}
+
+/* ═══════════════════════════════════════════════
+   GRID
+═══════════════════════════════════════════════ */
+function buildGrid() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  let si = 0;
+  for (let i = 0; i < 25; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    if (i === FREE_INDEX) {
+      cell.classList.add('free');
+      cell.innerHTML = `<div class="free-icon">🏆</div><div class="shop-name">FREE SPACE<br><span style="font-size:9px;opacity:.8">Antler HQ counts!</span></div>`;
+    } else {
+      const idx = si++;
+      const s = shops[idx];
+      if (visitedShops.has(s.name)) cell.classList.add('stamped');
+      cell.innerHTML = `<div class="shop-name">${s.name}</div><div class="walk">${s.walk}</div>`;
+      cell.addEventListener('click', () => openPopup(idx));
+    }
+    grid.appendChild(cell);
+  }
+}
+
+function updateCount() {
+  document.getElementById('count').textContent = visitedShops.size;
+}
+
+/* ═══════════════════════════════════════════════
+   POPUP
+═══════════════════════════════════════════════ */
+function openPopup(idx) {
+  activeShopIdx = idx;
+  const s = shops[idx];
+  document.getElementById('popup-walk').textContent = `🚶 ${s.walk} from Techspace`;
+  document.getElementById('popup-name').textContent = s.name;
+  document.getElementById('popup-summary').textContent = s.summary;
+
+  const tagsEl = document.getElementById('popup-tags');
+  tagsEl.innerHTML = s.tags.map(t => `<span class="tag">${t}</span>`).join('');
+
+  const url = s.mapsUrl || mapsDir(s.mapsQ);
+  document.getElementById('popup-directions').href = url;
+
+  const actionBtn = document.getElementById('popup-action');
+  if (visitedShops.has(s.name)) {
+    actionBtn.className = 'btn btn-unvisit';
+    actionBtn.textContent = '↩ Unmark';
+  } else {
+    actionBtn.className = 'btn btn-visit';
+    actionBtn.textContent = '☕ Mark Visited';
+  }
+
+  document.getElementById('overlay').classList.add('show');
+}
+
+function closePopup(e) {
+  if (e && e.target !== document.getElementById('overlay')) return;
+  document.getElementById('overlay').classList.remove('show');
+  activeShopIdx = null;
+}
+
+async function popupToggleVisit() {
+  if (activeShopIdx === null) return;
+  const s = shops[activeShopIdx];
+  if (visitedShops.has(s.name)) {
+    visitedShops.delete(s.name);
+  } else {
+    visitedShops.add(s.name);
+  }
+  await syncToSupabase();
+  buildGrid();
+  updateCount();
+  // Update button state without closing
+  const actionBtn = document.getElementById('popup-action');
+  if (visitedShops.has(s.name)) {
+    actionBtn.className = 'btn btn-unvisit';
+    actionBtn.textContent = '↩ Unmark';
+  } else {
+    actionBtn.className = 'btn btn-visit';
+    actionBtn.textContent = '☕ Mark Visited';
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   VIEWS
+═══════════════════════════════════════════════ */
+function showView(view) {
+  document.getElementById('view-bingo').style.display = view === 'bingo' ? 'block' : 'none';
+  document.getElementById('view-leaderboard').style.display = view === 'leaderboard' ? 'block' : 'none';
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    t.classList.toggle('active', (i === 0 && view === 'bingo') || (i === 1 && view === 'leaderboard'));
+  });
+  if (view === 'leaderboard') loadLeaderboard();
+}
+
+/* ═══════════════════════════════════════════════
+   LEADERBOARD
+═══════════════════════════════════════════════ */
+const MEDALS = ['🥇','🥈','🥉'];
+
+async function loadLeaderboard() {
+  const listEl = document.getElementById('lbList');
+  listEl.innerHTML = '<div class="lb-empty">Loading…</div>';
+  try {
+    const { data, error } = await sb.from('bingo_players')
+      .select('name, visited_shops')
+      .order('updated_at', { ascending: false });
+    if (error) throw error;
+
+    const sorted = (data || [])
+      .map(p => ({ name: p.name, count: (p.visited_shops || []).length }))
+      .sort((a, b) => b.count - a.count);
+
+    if (!sorted.length) {
+      listEl.innerHTML = '<div class="lb-empty">No one has joined yet — be first! ☕</div>';
+      return;
+    }
+
+    listEl.innerHTML = sorted.map((p, i) => {
+      const isMe = p.name === playerName;
+      const rank = i < 3 ? MEDALS[i] : `${i + 1}`;
+      const pct = Math.round((p.count / TOTAL) * 100);
+      return `
+        <div class="lb-row ${isMe ? 'me' : ''}">
+          <div class="lb-rank">${rank}</div>
+          <div class="lb-info">
+            <div class="lb-player">${p.name}${isMe ? '<span class="you">you</span>' : ''}</div>
+            <div class="lb-bar-wrap"><div class="lb-bar" style="width:${pct}%"></div></div>
+          </div>
+          <div class="lb-count">${p.count}<br><span>/ ${TOTAL}</span></div>
+        </div>`;
+    }).join('');
+  } catch {
+    listEl.innerHTML = '<div class="lb-empty">Couldn\'t load scores — check your Supabase credentials.</div>';
+  }
+}
+</script>
+</body>
+</html>
