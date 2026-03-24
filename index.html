@@ -161,6 +161,21 @@
     .btn-save { background: var(--rust); color: #fff; }
     .btn-save:hover { background: #A0522D; }
     .btn-save:disabled { background: #ddd; color: #aaa; cursor: not-allowed; }
+    .btn-community { background: var(--cream); color: var(--rust); border: 2px solid var(--rust-lt); width: 100%; margin-top: 8px; font-size: 12px; }
+    .btn-community:hover { background: var(--rust-lt); border-color: var(--rust); }
+
+    /* ── Community view ── */
+    #popup-community-view { display: none; }
+    .comm-heading { font-family: 'Playfair Display', serif; font-size: 19px; font-weight: 700; color: var(--brown-dark); margin-bottom: 2px; }
+    .comm-shop { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+    .comm-avg-block { display: flex; align-items: center; gap: 14px; background: var(--cream); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+    .comm-big-stars { font-size: 20px; letter-spacing: 1px; }
+    .comm-avg-num { font-family: 'Playfair Display', serif; font-size: 30px; font-weight: 900; color: var(--rust); line-height: 1; }
+    .comm-avg-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .comm-feedback-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; max-height: 150px; overflow-y: auto; }
+    .comm-feedback-item { background: var(--cream); border-radius: 8px; padding: 9px 12px; font-size: 12px; color: var(--brown-dark); font-style: italic; line-height: 1.5; border-left: 3px solid var(--rust-lt); }
+    .comm-no-feedback { font-size: 12px; color: var(--muted); text-align: center; padding: 10px 0 14px; }
+    .comm-loading { font-size: 12px; color: var(--muted); text-align: center; padding: 20px 0; }
 
     /* ── Rating view ── */
     #popup-rating-view { display: none; }
@@ -260,6 +275,7 @@
         <a class="btn btn-directions" id="popup-directions" href="#" target="_blank" rel="noopener">📍 Directions</a>
         <button class="btn btn-visit" id="popup-action"></button>
       </div>
+      <button class="btn btn-community" id="popup-community-btn" style="display:none" onclick="showCommunityView()">👥 See what the team thinks</button>
     </div>
 
     <!-- View 2: Rate it -->
@@ -278,6 +294,24 @@
       <div class="popup-actions">
         <button class="btn btn-back" onclick="showInfoView()">← Back</button>
         <button class="btn btn-save" id="save-btn" onclick="saveVisit()" disabled>Save ✓</button>
+      </div>
+    </div>
+
+    <!-- View 3: Community ratings -->
+    <div id="popup-community-view">
+      <div class="comm-heading">What the team thinks</div>
+      <div class="comm-shop" id="comm-shop-name"></div>
+      <div class="comm-avg-block">
+        <div>
+          <div class="comm-big-stars" id="comm-stars"></div>
+          <div class="comm-avg-sub" id="comm-count"></div>
+        </div>
+        <div class="comm-avg-num" id="comm-avg"></div>
+      </div>
+      <div class="comm-feedback-list" id="comm-feedback-list"></div>
+      <div class="popup-actions">
+        <button class="btn btn-back" onclick="showInfoView()">← Back</button>
+        <button class="btn btn-visit" onclick="closePopup()">Done ✓</button>
       </div>
     </div>
   </div>
@@ -502,21 +536,23 @@ function openPopup(idx) {
   document.getElementById('popup-directions').href = url;
 
   const reviewEl = document.getElementById('popup-existing-review');
+  const actionBtn    = document.getElementById('popup-action');
+  const communityBtn = document.getElementById('popup-community-btn');
   if (v) {
     reviewEl.style.display = 'block';
-    document.getElementById('popup-existing-stars').textContent   = starsDisplay(v.rating);
+    document.getElementById('popup-existing-stars').textContent    = starsDisplay(v.rating);
     document.getElementById('popup-existing-feedback').textContent = v.feedback || '';
     document.getElementById('popup-existing-feedback').style.display = v.feedback ? 'block' : 'none';
-    const btn = document.getElementById('popup-action');
-    btn.className = 'btn btn-unvisit';
-    btn.textContent = '↩ Unmark';
-    btn.onclick = unmarkVisit;
+    actionBtn.className        = 'btn btn-unvisit';
+    actionBtn.textContent      = '↩ Unmark';
+    actionBtn.onclick          = unmarkVisit;
+    communityBtn.style.display = 'flex';
   } else {
-    reviewEl.style.display = 'none';
-    const btn = document.getElementById('popup-action');
-    btn.className = 'btn btn-visit';
-    btn.textContent = '☕ Mark Visited';
-    btn.onclick = showRatingView;
+    reviewEl.style.display     = 'none';
+    actionBtn.className        = 'btn btn-visit';
+    actionBtn.textContent      = '☕ Mark Visited';
+    actionBtn.onclick          = showRatingView;
+    communityBtn.style.display = 'none';
   }
 
   showInfoView();
@@ -524,8 +560,9 @@ function openPopup(idx) {
 }
 
 function showInfoView() {
-  document.getElementById('popup-info-view').style.display   = 'block';
-  document.getElementById('popup-rating-view').style.display = 'none';
+  document.getElementById('popup-info-view').style.display      = 'block';
+  document.getElementById('popup-rating-view').style.display    = 'none';
+  document.getElementById('popup-community-view').style.display = 'none';
 }
 
 function showRatingView() {
@@ -555,7 +592,64 @@ async function saveVisit() {
   });
   await syncToSupabase();
   buildGrid(); updateCount();
-  document.getElementById('overlay').classList.remove('show');
+  showCommunityView();
+}
+
+/* ─── Community view ─── */
+function showCommunityView() {
+  const s = SHOPS[activeShopIdx];
+  document.getElementById('comm-shop-name').textContent  = s.name;
+  document.getElementById('comm-avg').textContent        = '';
+  document.getElementById('comm-stars').textContent      = '';
+  document.getElementById('comm-count').textContent      = '';
+  document.getElementById('comm-feedback-list').innerHTML = '<div class="comm-loading">Loading team ratings…</div>';
+  document.getElementById('popup-info-view').style.display      = 'none';
+  document.getElementById('popup-rating-view').style.display    = 'none';
+  document.getElementById('popup-community-view').style.display = 'block';
+  loadCommunityData(s.name);
+}
+
+async function loadCommunityData(shopName) {
+  try {
+    const { data, error } = await sb.from('bingo_players').select('visited_shops');
+    if (error) throw error;
+
+    const ratings = [];
+    const feedbacks = [];
+    for (const player of (data || [])) {
+      const match = (player.visited_shops || []).find(s => s.name === shopName);
+      if (match?.rating) {
+        ratings.push(match.rating);
+        if (match.feedback && match.feedback.trim()) feedbacks.push(match.feedback.trim());
+      }
+    }
+
+    const feedbackEl = document.getElementById('comm-feedback-list');
+    if (!ratings.length) {
+      document.getElementById('comm-stars').textContent = '☆☆☆☆☆';
+      document.getElementById('comm-avg').textContent   = '—';
+      document.getElementById('comm-count').textContent = 'No ratings yet — be the first!';
+      feedbackEl.innerHTML = '';
+      return;
+    }
+
+    const avg = (ratings.reduce((a, b) => a + b, 0) / ratings.length);
+    const rounded = Math.round(avg);
+    document.getElementById('comm-stars').textContent = starsDisplay(rounded);
+    document.getElementById('comm-avg').textContent   = avg.toFixed(1);
+    document.getElementById('comm-count').textContent = `${ratings.length} rating${ratings.length > 1 ? 's' : ''}`;
+
+    if (feedbacks.length) {
+      feedbackEl.innerHTML = feedbacks
+        .map(f => `<div class="comm-feedback-item">"${f}"</div>`)
+        .join('');
+    } else {
+      feedbackEl.innerHTML = '<div class="comm-no-feedback">No written feedback yet.</div>';
+    }
+  } catch {
+    document.getElementById('comm-feedback-list').innerHTML =
+      '<div class="comm-no-feedback">Couldn\'t load ratings right now.</div>';
+  }
 }
 
 async function unmarkVisit() {
